@@ -19,7 +19,7 @@ public final class Constants {
     // ---------------------------------------------------------------
 
     /** Player movement speed in pixels per tick. */
-    public static final double PLAYER_SPEED = 5.0;
+    public static final double PLAYER_SPEED = 5.5;
 
     /** Default player bounding-box width and height in pixels. */
     public static final int PLAYER_SIZE = 50;
