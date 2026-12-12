@@ -19,8 +19,8 @@ import java.util.Set;
  */
 public class Player extends Entity {
 
-    /** Movement speed in pixels per tick. */
-    private static final double SPEED = 5.0;
+    /** Movement speed in pixels per tick, sourced from {@link Constants}. */
+    private static final double SPEED = Constants.PLAYER_SPEED;
 
     /** Set of currently-held key codes for movement. */
     private final Set<Integer> keysDown;

@@ -120,6 +120,9 @@ public class Main {
             Player player = new Player(375, 275, 50, 50, "yellow_ducky.png");
             gamePanel.addSprite(player);
 
+            // Infinite mode: spawn a pursuing enemy every few seconds.
+            gamePanel.enableInfiniteSpawning();
+
             // CardLayout hides/shows screens, so re-claim keyboard focus each
             // time the game becomes visible to keep player movement responsive.
             gamePanel.addComponentListener(new java.awt.event.ComponentAdapter() {

@@ -3,6 +3,7 @@ import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.util.ArrayList;
+import java.util.Random;
 
 /**
  * GamePanel class
@@ -16,6 +17,18 @@ import java.util.ArrayList;
 class GamePanel extends JPanel {
     // A list that contains the sprites to be animated
     private final ArrayList<Sprite> sprites;
+
+    // Reference to the player, used as the spawn reference for enemies
+    private Player player;
+
+    // Source of randomness for enemy spawn placement
+    private final Random random = new Random();
+
+    // Timer that periodically spawns enemies in infinite mode
+    private Timer spawnTimer;
+
+    // When true, newly spawned enemies are added; toggled off to stop spawning
+    private boolean spawningEnabled;
 
     public GamePanel(Color color) {
         sprites = new ArrayList<>();
@@ -81,6 +94,62 @@ class GamePanel extends JPanel {
     // Method to add sprites to the game panel
     public void addSprite(Sprite s) {
         this.sprites.add(s);
+        // Track the player so the spawner can use it as a spawn reference
+        if (s instanceof Player) {
+            this.player = (Player) s;
+        }
+    }
+
+    /**
+     * Starts spawning enemies at {@link Constants#ENEMY_SPAWN_INTERVAL_MS}
+     * intervals for infinite mode. Each enemy appears at a random on-screen
+     * location that is at least {@link Constants#MIN_SPAWN_RADIUS} pixels from
+     * the player's center. Safe to call multiple times; spawning is started
+     * only once.
+     */
+    public void enableInfiniteSpawning() {
+        if (spawningEnabled) {
+            return;
+        }
+        spawningEnabled = true;
+        spawnTimer = new Timer(Constants.ENEMY_SPAWN_INTERVAL_MS, this::spawnEnemy);
+        spawnTimer.start();
+    }
+
+    /**
+     * Spawns a single enemy at a random on-screen position outside the minimum
+     * spawn radius from the player. If no player or panel size is known yet,
+     * the spawn is skipped until the next tick.
+     *
+     * @param e the timer event (unused)
+     */
+    private void spawnEnemy(ActionEvent e) {
+        int w = getWidth();
+        int h = getHeight();
+        // Panel not laid out yet, or no player to reference; try again later.
+        if (w <= 0 || h <= 0 || player == null) {
+            return;
+        }
+
+        int size = Constants.ENEMY_SIZE;
+        double px = player.getCenterX();
+        double py = player.getCenterY();
+
+        double ex = 0;
+        double ey = 0;
+        // Rejection-sample a location far enough from the player (bounded tries).
+        for (int attempt = 0; attempt < 100; attempt++) {
+            ex = 0 + random.nextDouble() * (w - size);
+            ey = 0 + random.nextDouble() * (h - size);
+            double dx = (ex + size / 2.0) - px;
+            double dy = (ey + size / 2.0) - py;
+            if (Math.sqrt(dx * dx + dy * dy) >= Constants.MIN_SPAWN_RADIUS) {
+                break;
+            }
+        }
+
+        Enemy enemy = new Enemy(ex, ey, size, size, player);
+        addSprite(enemy);
     }
 
     // Method that loops through all sprites and draws them every time repaint is called by the timer
