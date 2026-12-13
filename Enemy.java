@@ -13,13 +13,23 @@ import java.io.IOException;
  * with no momentum or prediction. It performs no special behavior on collision
  * yet; the parent {@link Entity} already exposes {@code collidesWith} helpers.
  *
- * @author Elliot Holmes + Qwen3.0
+ * @author Elliot Holmes + Qwen3
  * @version December 12, 2026
  */
 public class Enemy extends Entity {
 
     /** The player this enemy chases. */
     private final Player target;
+
+    /**
+     * Returns the player this enemy pursues. Exposed to subclasses (e.g.
+     * {@link Trogdor}) that reimplement {@link #update()} and need the target.
+     *
+     * @return the chased player (may be {@code null})
+     */
+    protected Player getTarget() {
+        return this.target;
+    }
 
     /** The sprite image to render. */
     private final BufferedImage spriteImage;
@@ -91,26 +101,86 @@ public class Enemy extends Entity {
     }
 
     /**
-     * Draws the enemy sprite at its current position. The sprite is rendered
-     * upright; the inherited facing angle is intentionally ignored for now.
+     * Draws the enemy sprite at its current position, rotated so that its bottom
+     * edge always points toward the player (i.e. along its current direction of
+     * travel). The facing angle maintained by {@link #updateFacingFromVelocity}
+     * aligns the sprite's right edge with the direction of travel, so we apply an
+     * additional 90-degree counterclockwise offset to bring the bottom edge to
+     * face the player instead. The rotation is performed about the sprite's
+     * center. When no sprite image is present, a placeholder square is drawn.
      *
      * @param g      the graphics context
-     * @param x      the x coordinate to draw at
-     * @param y      the y coordinate to draw at
+     * @param x      the x coordinate to draw at (top-left of the bounding box)
+     * @param y      the y coordinate to draw at (top-left of the bounding box)
      * @param frameW the current panel width (unused)
      * @param frameH the current panel height (unused)
      */
     @Override
     public void draw(Graphics2D g, double x, double y, int frameW, int frameH) {
+        AffineTransform original = g.getTransform();
+
+        // Rotate about the sprite's center. The facing angle points the sprite's
+        // right edge toward the player; subtracting 90 degrees rotates the sprite
+        // counterclockwise so its bottom edge faces the player instead.
+        double cx = x + getWidth() / 2.0;
+        double cy = y + getHeight() / 2.0;
+        g.rotate(Math.toRadians(getAngle() - 90), cx, cy);
+
         if (spriteImage == null) {
             // Fallback placeholder so imageless enemies remain visible.
-            g.setColor(new Color(180, 40, 40));
-            g.fillRect((int) x, (int) y, getWidth(), getHeight());
-            return;
+            drawPlaceholder(g, x, y);
+        } else {
+            g.drawImage(spriteImage, (int) x, (int) y, getWidth(), getHeight(), null);
         }
 
-        AffineTransform original = g.getTransform();
-        g.drawImage(spriteImage, (int) x, (int) y, getWidth(), getHeight(), null);
         g.setTransform(original);
+    }
+
+    /**
+     * Renders a placeholder enemy that is visually identical to {@link Trogdor}'s
+     * simple face — a fiery orange square body with a dark outline and two white
+     * square eyes near the top — with one addition: an angry mouth built entirely
+     * from rectangles. Everything is drawn with plain rectangles (no rounded
+     * corners, ovals, or antialiasing) so the enemy stays stylistically consistent
+     * with Trogdor.
+     *
+     * @param g the graphics context (already rotated to the facing angle)
+     * @param x top-left x of the bounding box
+     * @param y top-left y of the bounding box
+     */
+    private void drawPlaceholder(Graphics2D g, double x, double y) {
+        int w = getWidth();
+        int h = getHeight();
+        Color prev = g.getColor();
+        // Same fiery orange square body as Trogdor.
+        g.setColor(new Color(200, 20, 20));
+        g.fillRect((int) x, (int) y, w, h);
+        // Dark outline so it reads as a distinct, hostile square.
+        g.setColor(new Color(90, 20, 0));
+        g.drawRect((int) x, (int) y, w, h);
+        // Two simple square eyes near the top, identical to Trogdor.
+        g.setColor(Color.WHITE);
+        int eye = Math.max(4, w / 8);
+        g.fillRect((int) (x + w * 0.25), (int) (y + h * 0.25), eye, eye);
+        g.fillRect((int) (x + w * 0.60), (int) (y + h * 0.25), eye, eye);
+
+        // The one simple addition: an angry, gritted-teeth mouth, made only of
+        // rectangles. A dark rectangle forms the open snarl and small white
+        // squares hang from it like bared teeth.
+        int mouthW = Math.max(6, (int) (w * 0.40));
+        int mouthH = Math.max(3, h / 12);
+        int mouthX = (int) (x + w * 0.5 - mouthW / 2.0);
+        int mouthY = (int) (y + h * 0.58);
+        g.setColor(new Color(20, 20, 20));
+        g.fillRect(mouthX, mouthY, mouthW, mouthH);
+        // Bared teeth: a row of small white squares along the top of the mouth.
+        g.setColor(Color.WHITE);
+        int toothW = Math.max(2, mouthW / 5);
+        int toothH = Math.max(2, mouthH / 2);
+        for (int tx = mouthX; tx + toothW <= mouthX + mouthW; tx += toothW * 2) {
+            g.fillRect(tx, mouthY, toothW, toothH);
+        }
+
+        g.setColor(prev);
     }
 }

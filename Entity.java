@@ -11,7 +11,7 @@ import java.awt.geom.Rectangle2D;
  * Concrete subclasses must supply rendering by implementing {@link #draw} and
  * typically override {@link #update} to add custom behavior each tick.
  *
- * @author Elliot Holmes + Qwen3.0
+ * @author Elliot Holmes + Qwen3
  * @version April 10, 2026
  */
 public abstract class Entity implements Sprite {
@@ -59,6 +59,16 @@ public abstract class Entity implements Sprite {
      * to keep movement working.
      */
     public void update() {
+        move();
+    }
+
+    /**
+     * Applies the entity's current velocity to its position. Split out from
+     * {@link #update()} so subclasses (e.g. {@link Trogdor}) that customize their
+     * movement can integrate position without running a parent's extra per-tick
+     * behavior such as facing/rotation.
+     */
+    protected void move() {
         this.x += this.velX;
         this.y += this.velY;
     }

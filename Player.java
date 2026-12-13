@@ -5,6 +5,7 @@ import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
+import java.awt.geom.Rectangle2D;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -14,7 +15,7 @@ import java.util.Set;
  * normalizes diagonal movement, and constrains the player to stay within the
  * screen bounds. Renders its sprite upright, ignoring the inherited angle field.
  *
- * @author Elliot Holmes + Qwen3.0
+ * @author Elliot Holmes + Qwen3
  * @version December 12, 2026
  */
 public class Player extends Entity {
@@ -31,6 +32,23 @@ public class Player extends Entity {
     /** Cached panel dimensions for bounds clamping. */
     private int panelWidth;
     private int panelHeight;
+
+    // --- Mouse-follow control state ---
+
+    /** True while the left mouse button is held down over the panel. */
+    private boolean mouseDown;
+
+    /** Current mouse x coordinate, in panel coordinates. */
+    private int mouseX;
+
+    /** Current mouse y coordinate, in panel coordinates. */
+    private int mouseY;
+
+    /**
+     * Distance, in pixels, within which the player stops nudging toward the mouse
+     * (a dead zone so it does not jitter once it reaches the cursor).
+     */
+    private static final double MOUSE_DEAD_ZONE = 4.0;
 
     /**
      * Constructs a Player at the given position.
@@ -79,6 +97,76 @@ public class Player extends Entity {
     }
 
     /**
+     * Forgets every currently-held movement key. Used when the run is reset so a
+     * key that was physically held down at the moment of death (whose release may
+     * have been missed) cannot leave the player drifting after a retry.
+     */
+    public void clearHeldKeys() {
+        keysDown.clear();
+    }
+
+    /**
+     * Handles a mouse press. Call from the game panel's MouseListener. While the
+     * left button is held, the player follows the cursor (see {@link #update()}).
+     *
+     * @param x the mouse x coordinate in panel space
+     * @param y the mouse y coordinate in panel space
+     */
+    public void mousePressed(int x, int y) {
+        this.mouseDown = true;
+        this.mouseX = x;
+        this.mouseY = y;
+    }
+
+    /**
+     * Handles mouse motion while a button is held. Call from the panel's
+     * MouseMotionListener so the follow target tracks the cursor.
+     *
+     * @param x the mouse x coordinate in panel space
+     * @param y the mouse y coordinate in panel space
+     */
+    public void mouseDragged(int x, int y) {
+        this.mouseX = x;
+        this.mouseY = y;
+    }
+
+    /**
+     * Handles a plain mouse move (no button held). Always records the latest
+     * cursor position so that, when the left button is pressed, the player
+     * chases wherever the mouse currently is rather than the spot that was
+     * originally clicked. Following itself still only happens while the button
+     * is held (see {@link #update()}); this just keeps the target fresh.
+     *
+     * @param x the mouse x coordinate in panel space
+     * @param y the mouse y coordinate in panel space
+     */
+    public void mouseMoved(int x, int y) {
+        this.mouseX = x;
+        this.mouseY = y;
+    }
+
+    /**
+     * Handles a mouse release. Call from the game panel's MouseListener. Stops the
+     * mouse-follow behavior. Any plain mouse move (no button held) is intentionally
+     * ignored so the player only follows while the button is clicked.
+     *
+     * @param x the mouse x coordinate in panel space
+     * @param y the mouse y coordinate in panel space
+     */
+    public void mouseReleased(int x, int y) {
+        this.mouseDown = false;
+    }
+
+    /**
+     * Forgets the mouse-follow state. Used when the run is reset so a button that
+     * was held down at the moment of death cannot leave the player chasing a stale
+     * cursor position after a retry.
+     */
+    public void clearMouse() {
+        this.mouseDown = false;
+    }
+
+    /**
      * Advances the player one tick. Reads held keys to compute a velocity
      * direction (normalized for diagonals), applies it, and clamps the
      * position so the player stays on screen.
@@ -102,9 +190,24 @@ public class Player extends Entity {
             dx += 1;
         }
 
-        // Normalize diagonals so total speed is consistent
+        boolean usingKeyboard = (dx != 0 || dy != 0);
+
+        // If no keyboard keys are held but the mouse button is down, steer toward
+        // the cursor instead (mouse-follow control).
+        if (!usingKeyboard && mouseDown) {
+            double mdx = mouseX - getCenterX();
+            double mdy = mouseY - getCenterY();
+            double mdist = Math.sqrt(mdx * mdx + mdy * mdy);
+            if (mdist > MOUSE_DEAD_ZONE) {
+                dx = (mdx / mdist) * SPEED;
+                dy = (mdy / mdist) * SPEED;
+            }
+        }
+
+        // Normalize diagonals so total speed is consistent. Keyboard input is
+        // already unit-scaled; the mouse branch above supplies pre-scaled velocity.
         double magnitude = Math.sqrt(dx * dx + dy * dy);
-        if (magnitude > 0) {
+        if (usingKeyboard && magnitude > 0) {
             dx = (dx / magnitude) * SPEED;
             dy = (dy / magnitude) * SPEED;
         }
@@ -118,6 +221,22 @@ public class Player extends Entity {
         double clampedX = Math.max(0, Math.min(getX(), panelWidth - getWidth()));
         double clampedY = Math.max(0, Math.min(getY(), panelHeight - getHeight()));
         setPosition(clampedX, clampedY);
+    }
+
+    /**
+     * Returns a slightly smaller collision box than the drawn sprite, making the
+     * player's hitbox more forgiving: the visible ducky can graze an enemy's edge
+     * without an immediate hit, while the box still tracks the player's body. The
+     * inset is {@link Constants#PLAYER_HITBOX_INSET} on every side.
+     *
+     * @return the inset player bounding box
+     */
+    @Override
+    public Rectangle2D getBounds() {
+        int inset = Math.max(0, Constants.PLAYER_HITBOX_INSET);
+        int size = Math.max(1, getWidth() - inset * 2);
+        return new Rectangle2D.Double(
+                getX() + inset, getY() + inset, size, size);
     }
 
     /**

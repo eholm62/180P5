@@ -7,7 +7,7 @@ import java.awt.*;
  * When clicked, it switches the visible card in the target container to the
  * card identified by {@code targetCard}.
  *
- * @author Purdue CS
+ * @author Elliot Holmes + Qwen3
  * @version December 12, 2026
  */
 public class MenuButton extends JButton {
