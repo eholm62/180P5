@@ -50,6 +50,16 @@ public class Player extends Entity {
      */
     private static final double MOUSE_DEAD_ZONE = 4.0;
 
+    // --- Dash control state ---
+
+    /**
+     * Current dash charge, measured in collected tokens. Rises by one each time
+     * the player picks up a {@link Token} (capped at
+     * {@link Constants#DASH_TOKENS_TO_FILL}) and resets to zero on a successful
+     * dash. When it reaches the cap the dash is "ready" and SPACE can be pressed.
+     */
+    private int dashCharge;
+
     /**
      * Constructs a Player at the given position.
      *
@@ -164,6 +174,87 @@ public class Player extends Entity {
      */
     public void clearMouse() {
         this.mouseDown = false;
+    }
+
+    // ---------------------------------------------------------------
+    // Dash
+    // ---------------------------------------------------------------
+
+    /**
+     * Adds one charge to the dash meter, representing a freshly collected
+     * {@link Token}. The charge never exceeds {@link Constants#DASH_TOKENS_TO_FILL},
+     * so extra tokens collected while already full are simply ignored.
+     */
+    public void addDashCharge() {
+        this.dashCharge = Math.min(Constants.DASH_TOKENS_TO_FILL, this.dashCharge + 1);
+    }
+
+    /**
+     * Current dash charge, in tokens, clamped to {@code [0, }{@link
+     * Constants#DASH_TOKENS_TO_FILL}{@code ]}. Used by the HUD to draw the
+     * fill-level of the dash bar.
+     *
+     * @return the number of tokens currently stored in the dash meter
+     */
+    public int getDashCharge() {
+        return this.dashCharge;
+    }
+
+    /**
+     * Reports whether the dash meter is full and a dash can be triggered.
+     *
+     * @return {@code true} when {@link #getDashCharge()} has reached
+     *         {@link Constants#DASH_TOKENS_TO_FILL}
+     */
+    public boolean isDashReady() {
+        return this.dashCharge >= Constants.DASH_TOKENS_TO_FILL;
+    }
+
+    /**
+     * Empties the dash meter. Used when the run is reset so a new run starts with
+     * no charge banked.
+     */
+    public void resetDash() {
+        this.dashCharge = 0;
+    }
+
+    /**
+     * Attempts to perform a dash: if the meter is full, teleports the player
+     * directly to wherever the mouse currently is and returns a {@link DashTrail}
+     * describing the traveled path. Because the relocation is instantaneous, the
+     * player never occupies the points between its old and new positions, so it
+     * cannot be struck by any enemy along the way. The target is clamped to keep
+     * the player fully on screen. On success the meter is emptied.
+     *
+     * <p>If the meter is not full (or the player is not on a sized panel yet), this
+     * does nothing and returns {@code null}.</p>
+     *
+     * @return a {@link DashTrail} for the caller to animate, or {@code null} if no
+     *         dash occurred
+     */
+    public DashTrail tryDash() {
+        if (!isDashReady()) {
+            return null;
+        }
+        // Target center is the current mouse position, clamped so the whole sprite
+        // lands on screen rather than hanging off an edge.
+        double targetCenterX = Math.max(getWidth() / 2.0,
+                Math.min(mouseX, panelWidth - getWidth() / 2.0));
+        double targetCenterY = Math.max(getHeight() / 2.0,
+                Math.min(mouseY, panelHeight - getHeight() / 2.0));
+
+        double oldCenterX = getCenterX();
+        double oldCenterY = getCenterY();
+
+        // Snap instantly to the destination (no intermediate positions).
+        setPosition(targetCenterX - getWidth() / 2.0, targetCenterY - getHeight() / 2.0);
+        stopMoving();
+
+        // Consume the charge.
+        this.dashCharge = 0;
+
+        return new DashTrail(oldCenterX, oldCenterY, targetCenterX, targetCenterY,
+                Constants.DASH_TRAIL_DURATION_MS);
     }
 
     /**

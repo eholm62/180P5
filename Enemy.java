@@ -148,12 +148,12 @@ public class Enemy extends Entity {
      * @param x top-left x of the bounding box
      * @param y top-left y of the bounding box
      */
-    private void drawPlaceholder(Graphics2D g, double x, double y) {
+    protected void drawPlaceholder(Graphics2D g, double x, double y) {
         int w = getWidth();
         int h = getHeight();
         Color prev = g.getColor();
-        // Same fiery orange square body as Trogdor.
-        g.setColor(new Color(200, 20, 20));
+        // Fiery red square body (overridable so subclasses can recolor it).
+        g.setColor(getPlaceholderBodyColor());
         g.fillRect((int) x, (int) y, w, h);
         // Dark outline so it reads as a distinct, hostile square.
         g.setColor(new Color(90, 20, 0));
@@ -182,5 +182,17 @@ public class Enemy extends Entity {
         }
 
         g.setColor(prev);
+    }
+
+    /**
+     * Returns the fill color of the placeholder square's body. The base enemy is
+     * fiery red; subclasses (e.g. {@link DvdEnemy}) override this to recolor just
+     * the body while keeping the identical outline, eyes, and mouth so every
+     * placeholder reads as the same creature in a different hue.
+     *
+     * @return the body fill color
+     */
+    protected Color getPlaceholderBodyColor() {
+        return new Color(200, 20, 20);
     }
 }

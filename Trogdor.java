@@ -104,7 +104,7 @@ public class Trogdor extends Enemy {
     @Override
     public void draw(Graphics2D g, double x, double y, int frameW, int frameH) {
         if (spriteImage == null) {
-            drawPlaceholder(g, x, y);
+            drawTrogdorPlaceholder(g, x, y);
         } else {
             g.drawImage(spriteImage, (int) x, (int) y, getWidth(), getHeight(), null);
         }
@@ -118,7 +118,7 @@ public class Trogdor extends Enemy {
      * @param x top-left x of the bounding box
      * @param y top-left y of the bounding box
      */
-    private void drawPlaceholder(Graphics2D g, double x, double y) {
+    private void drawTrogdorPlaceholder(Graphics2D g, double x, double y) {
         int w = getWidth();
         int h = getHeight();
         Color prev = g.getColor();
