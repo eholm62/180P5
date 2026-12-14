@@ -124,9 +124,9 @@ public class Main {
             infiniteButton.setAlignmentX(Component.CENTER_ALIGNMENT);
             infiniteButton.setMaximumSize(new Dimension(200, 45));
 
-            MenuButton shopButton = new MenuButton("Shop");
-            shopButton.setAlignmentX(Component.CENTER_ALIGNMENT);
-            shopButton.setMaximumSize(new Dimension(200, 45));
+            // MenuButton shopButton = new MenuButton("Shop");
+            // shopButton.setAlignmentX(Component.CENTER_ALIGNMENT);
+            // shopButton.setMaximumSize(new Dimension(200, 45));
 
             // Selecting a level starts its run and switches to the game screen.
             Runnable startLevel1 = () -> {
@@ -185,7 +185,7 @@ public class Main {
             menuPanel.add(Box.createVerticalStrut(10));
             menuPanel.add(infiniteButton);
             menuPanel.add(Box.createVerticalStrut(10));
-            menuPanel.add(shopButton);
+            // menuPanel.add(shopButton);
             menuPanel.add(Box.createVerticalGlue());
 
             // CardLayout hides/shows screens, so re-claim keyboard focus each
