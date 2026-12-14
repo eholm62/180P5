@@ -100,8 +100,20 @@ class GamePanel extends JPanel {
     // True once the player has collided with an enemy; freezes the simulation
     private boolean gameOver;
 
+    // True once the player has collected the level's required tokens; freezes the
+    // simulation. Remains false in endless modes that have no win threshold.
+    private boolean won;
+
+    // The active level's tunable spawn/win parameters. Defaults to endless
+    // infinite mode so a panel that never receives an explicit startLevel call
+    // still behaves as it did before levels existed.
+    private LevelConfig config = LevelConfig.INFINITE;
+
     // Optional callback notified exactly once when the game ends
     private Consumer<GamePanel> onGameOver;
+
+    // Optional callback notified exactly once when the player wins a level
+    private Consumer<GamePanel> onWin;
 
     public GamePanel(Color color) {
         sprites = new ArrayList<>();
@@ -131,6 +143,18 @@ class GamePanel extends JPanel {
             @Override
             public void actionPerformed(ActionEvent e) {
                 performDash();
+            }
+        });
+
+        // I toggles the debug invincibility cheat in any level. The toggle itself
+        // is a no-op when Constants.ENABLE_INVINCIBILITY is false (handled inside
+        // Player.toggleInvincibility), so binding it unconditionally is harmless.
+        getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_I, 0), "InvincibilityPressed");
+        getActionMap().put("InvincibilityPressed", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                toggleInvincibility();
             }
         });
 
@@ -192,9 +216,10 @@ class GamePanel extends JPanel {
 
         // Sets a basic timer that updates entities then repaints on a set interval
         new Timer(16, e -> {
-            if (gameOver) {
-                // Simulation is frozen once the player has been caught, but let any
-                // in-flight explosions finish bursting so none freezes mid-animation.
+            if (gameOver || won) {
+                // Simulation is frozen once the player has been caught or has won,
+                // but let any in-flight explosions finish bursting so none freezes
+                // mid-animation.
                 updateExplosions();
                 updateDashTrails();
                 repaint();
@@ -227,6 +252,8 @@ class GamePanel extends JPanel {
             updateDashTrails();
             // Let the player collect any tokens it is now overlapping
             collectTokens();
+            // End the run in victory if the level's token goal has been met
+            checkWinCondition();
             // Remove tokens whose limited lifetime has elapsed (uncollected coins vanish)
             removeExpiredTokens();
             // Detect a sustained fatal enemy/player contact and end the run if so
@@ -257,9 +284,9 @@ class GamePanel extends JPanel {
 
     /**
      * Resets the panel to a fresh playable state: removes every enemy, re-centers
-     * the player, clears the game-over flag, and (if infinite spawning was used)
-     * restarts the spawn timer. Intended to be called when the player returns to
-     * the game from a game-over screen.
+     * the player, clears the game-over and win flags, and (if spawning was used)
+     * restarts the timers according to the current {@link #config}. Intended to be
+     * called when the player returns to a level from its game-over or win screen.
      */
     public void resetGame() {
         // Drop all enemies (including Trogdor) but keep only the player sprite.
@@ -289,20 +316,34 @@ class GamePanel extends JPanel {
             player.setPosition(PLAYER_START_X, PLAYER_START_Y);
         }
         gameOver = false;
-        // Re-arm infinite spawning if it had been enabled.
-        if (spawningEnabled) {
-            if (spawnTimer != null) {
-                spawnTimer.restart();
-            } else {
-                spawnTimer = new Timer(Constants.ENEMY_SPAWN_INTERVAL_MS, this::spawnEnemy);
-                spawnTimer.start();
-            }
-            // Give Trogdor a fresh one-time appearance for the new run.
-            scheduleTrogdor();
-            // Re-arm the delayed DVD-bouncer spawner for the new run.
-            scheduleDvd();
-        }
+        won = false;
+        // Re-arm spawning (if enabled) with a fresh appearance of each spawner.
+        restartSpawning();
         repaint();
+    }
+
+    /**
+     * (Re)starts the basic-enemy, Trogdor, and DVD spawners according to the
+     * active {@link #config}, stopping any timers left over from a prior run. A
+     * no-op when spawning is disabled. Each timer is (re)created if missing, so
+     * the very first call from {@link #startLevel} sets everything up.
+     */
+    private void restartSpawning() {
+        if (!spawningEnabled) {
+            return;
+        }
+        // Basic chasing enemies.
+        if (spawnTimer == null) {
+            spawnTimer = new Timer(config.getEnemySpawnIntervalMs(), this::spawnEnemy);
+        } else {
+            spawnTimer.stop();
+            spawnTimer.setDelay(config.getEnemySpawnIntervalMs());
+        }
+        spawnTimer.start();
+        // Trogdor's single delayed appearance (skipped when the level disables him).
+        scheduleTrogdor();
+        // The delayed DVD-bouncer spawner (skipped when the level disables it).
+        scheduleDvd();
     }
 
     // Default spawn position for the player (kept in sync with Main's setup).
@@ -329,7 +370,7 @@ class GamePanel extends JPanel {
                 // once caught, but always forward *releases*. Swallowing releases
                 // during game-over would leave a key stuck in the player's held
                 // set, causing it to drift in that direction after a retry.
-                if (pressed && gameOver) {
+                if (pressed && (gameOver || won)) {
                     return;
                 }
                 for (Sprite s : sprites) {
@@ -356,22 +397,21 @@ class GamePanel extends JPanel {
     }
 
     /**
-     * Starts spawning enemies at {@link Constants#ENEMY_SPAWN_INTERVAL_MS}
-     * intervals for infinite mode. Each enemy appears just off a random edge of
-     * the arena and then walks inward, so enemies never pop into view inside the
-     * play field. Safe to call multiple times; spawning is started only once.
+     * Begins a run of the given level. Stores the level's {@link LevelConfig},
+     * enables spawning, and resets all state so the run starts clean: enemies
+     * cleared, player re-centered, counters reset, and the basic-enemy, Trogdor,
+     * and DVD spawners armed according to the configuration. Each basic enemy
+     * appears just off a random edge of the arena and walks inward, so enemies
+     * never pop into view inside the play field.
+     *
+     * @param level the level configuration to start
      */
-    public void enableInfiniteSpawning() {
-        if (spawningEnabled) {
-            return;
-        }
-        spawningEnabled = true;
-        spawnTimer = new Timer(Constants.ENEMY_SPAWN_INTERVAL_MS, this::spawnEnemy);
-        spawnTimer.start();
-        // Arm Trogdor's single delayed appearance for this run.
-        scheduleTrogdor();
-        // Arm the delayed DVD-bouncer spawner for this run.
-        scheduleDvd();
+    public void startLevel(LevelConfig level) {
+        this.config = level;
+        this.spawningEnabled = true;
+        // Reuse the full reset path so a level starts from the same clean state as
+        // a retry, then (re)create/start each spawner to this level's timings.
+        resetGame();
     }
 
     /**
@@ -382,16 +422,31 @@ class GamePanel extends JPanel {
      * restarts cleanly.
      */
     private void scheduleDvd() {
+        // Levels without DVD bouncers simply clear any prior state and stay silent.
+        if (!config.isDvdEnabled()) {
+            if (dvdStartTimer != null) {
+                dvdStartTimer.stop();
+            }
+            if (dvdSpawnTimer != null) {
+                dvdSpawnTimer.stop();
+            }
+            pendingDvdSpawn = null;
+            lastSpawnedDvd = null;
+            indicatorDvdRevealed = false;
+            return;
+        }
         if (dvdSpawnTimer == null) {
-            dvdSpawnTimer = new Timer(Constants.DVD_SPAWN_INTERVAL_MS, this::spawnDvdEnemy);
+            dvdSpawnTimer = new Timer(config.getDvdSpawnIntervalMs(), this::spawnDvdEnemy);
         } else {
             dvdSpawnTimer.stop();
+            dvdSpawnTimer.setDelay(config.getDvdSpawnIntervalMs());
         }
         if (dvdStartTimer == null) {
-            dvdStartTimer = new Timer(Constants.DVD_SPAWN_START_DELAY_MS, this::startDvdSpawning);
+            dvdStartTimer = new Timer(config.getDvdStartDelayMs(), this::startDvdSpawning);
             dvdStartTimer.setRepeats(false);
         } else {
             dvdStartTimer.stop();
+            dvdStartTimer.setDelay(config.getDvdStartDelayMs());
         }
         pendingDvdSpawn = null;
         lastSpawnedDvd = null;
@@ -406,7 +461,7 @@ class GamePanel extends JPanel {
      * @param e the timer event (unused)
      */
     private void startDvdSpawning(ActionEvent e) {
-        if (gameOver) {
+        if (gameOver || won) {
             return;
         }
         stagePendingDvdSpawn();
@@ -422,7 +477,7 @@ class GamePanel extends JPanel {
      * @param e the timer event (unused)
      */
     private void spawnDvdEnemy(ActionEvent e) {
-        if (gameOver) {
+        if (gameOver || won) {
             return;
         }
         int w = getWidth();
@@ -498,12 +553,20 @@ class GamePanel extends JPanel {
      * once more, again exactly once.
      */
     private void scheduleTrogdor() {
+        // A non-positive delay disables Trogdor for this level.
+        if (config.getTrogdorDelayMs() <= 0) {
+            if (trogdorSpawnTimer != null) {
+                trogdorSpawnTimer.stop();
+            }
+            return;
+        }
         trogdorSpawned = false;
         if (trogdorSpawnTimer == null) {
-            trogdorSpawnTimer = new Timer(Constants.TROGDOR_SPAWN_DELAY_MS, this::spawnTrogdor);
+            trogdorSpawnTimer = new Timer(config.getTrogdorDelayMs(), this::spawnTrogdor);
             trogdorSpawnTimer.setRepeats(false);
         } else {
             trogdorSpawnTimer.stop();
+            trogdorSpawnTimer.setDelay(config.getTrogdorDelayMs());
         }
         trogdorSpawnTimer.start();
     }
@@ -516,7 +579,7 @@ class GamePanel extends JPanel {
      * @param e the timer event (unused)
      */
     private void spawnTrogdor(ActionEvent e) {
-        if (gameOver || trogdorSpawned || player == null) {
+        if (gameOver || won || trogdorSpawned || player == null) {
             return;
         }
         if (getWidth() <= 0 || getHeight() <= 0) {
@@ -538,7 +601,7 @@ class GamePanel extends JPanel {
      * @param e the timer event (unused)
      */
     private void spawnEnemy(ActionEvent e) {
-        if (gameOver) {
+        if (gameOver || won) {
             return;
         }
         int w = getWidth();
@@ -806,6 +869,19 @@ class GamePanel extends JPanel {
     }
 
     /**
+     * Toggles the player's debug invincibility. Bound to the {@code I} key (see
+     * the constructor). The underlying toggle is itself gated by
+     * {@link Constants#ENABLE_INVINCIBILITY}, so this simply forwards the request
+     * whenever a player exists and the run is active.
+     */
+    private void toggleInvincibility() {
+        if (gameOver || won || player == null) {
+            return;
+        }
+        player.toggleInvincibility();
+    }
+
+    /**
      * Automatically removes any token that has outlived
      * {@link Constants#TOKEN_LIFETIME_MS}. Dropped coins are only collectible for
      * a limited window; once a token reports {@link Token#isExpired()} it is
@@ -824,6 +900,12 @@ class GamePanel extends JPanel {
      */
     private void checkPlayerCollision() {
         if (gameOver || player == null) {
+            return;
+        }
+        // While the debug invincibility cheat is on, the player cannot die:
+        // clear any in-progress grace timer and skip the fatal-collision check.
+        if (player.isInvincible()) {
+            playerHitStart = -1L;
             return;
         }
         boolean colliding = false;
@@ -854,6 +936,20 @@ class GamePanel extends JPanel {
      */
     private void triggerGameOver() {
         gameOver = true;
+        stopSpawning();
+        if (player != null) {
+            player.stopMoving();
+        }
+        if (onGameOver != null) {
+            onGameOver.accept(this);
+        }
+    }
+
+    /**
+     * Stops every spawn timer (basic enemies, Trogdor, and DVD bouncers). Shared
+     * by both the game-over and win paths so a finished run never spawns more.
+     */
+    private void stopSpawning() {
         if (spawnTimer != null) {
             spawnTimer.stop();
         }
@@ -866,11 +962,50 @@ class GamePanel extends JPanel {
         if (dvdSpawnTimer != null) {
             dvdSpawnTimer.stop();
         }
+    }
+
+    /**
+     * Registers a callback invoked (on the event thread) the moment the player
+     * wins a level by collecting the required number of tokens. Receives this
+     * panel so the host can read the final state or advance progression.
+     *
+     * @param onWin the callback, or {@code null} to clear it
+     */
+    public void setOnWin(Consumer<GamePanel> onWin) {
+        this.onWin = onWin;
+    }
+
+    /**
+     * Reports whether the run has ended in victory.
+     *
+     * @return {@code true} once the level's token goal has been met
+     */
+    public boolean hasWon() {
+        return won;
+    }
+
+    /**
+     * Ends the run in victory when the player has collected at least
+     * {@link LevelConfig#getTokensToWin()} tokens. Levels without a win
+     * threshold (a goal of {@code 0}) are never won.
+     */
+    private void checkWinCondition() {
+        if (config.getTokensToWin() > 0 && tokenCount >= config.getTokensToWin()) {
+            triggerWin();
+        }
+    }
+
+    /**
+     * Marks the level as won, halts spawning, and notifies the host callback.
+     */
+    private void triggerWin() {
+        won = true;
+        stopSpawning();
         if (player != null) {
             player.stopMoving();
         }
-        if (onGameOver != null) {
-            onGameOver.accept(this);
+        if (onWin != null) {
+            onWin.accept(this);
         }
     }
 

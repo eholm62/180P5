@@ -60,6 +60,15 @@ public class Player extends Entity {
      */
     private int dashCharge;
 
+    // --- Invincibility (debug) state ---
+
+    /**
+     * When {@code true}, the player is invincible and cannot die from enemy
+     * contact. Toggled with the {@code I} key (see {@link GamePanel}); its effect
+     * is gated by {@link Constants#ENABLE_INVINCIBILITY}. Defaults to {@code false}.
+     */
+    private boolean invincible;
+
     /**
      * Constructs a Player at the given position.
      *
@@ -216,6 +225,32 @@ public class Player extends Entity {
      */
     public void resetDash() {
         this.dashCharge = 0;
+    }
+
+    // ---------------------------------------------------------------
+    // Invincibility (debug)
+    // ---------------------------------------------------------------
+
+    /**
+     * Flips the player's invincibility state. Has no effect when
+     * {@link Constants#ENABLE_INVINCIBILITY} is {@code false}, so the cheat can be
+     * disabled entirely from the constants file.
+     */
+    public void toggleInvincibility() {
+        if (!Constants.ENABLE_INVINCIBILITY) {
+            return;
+        }
+        this.invincible = !this.invincible;
+    }
+
+    /**
+     * Reports whether the player is currently invincible. An invincible player is
+     * not killed by enemy contact (see {@link GamePanel}).
+     *
+     * @return {@code true} while invincibility is active
+     */
+    public boolean isInvincible() {
+        return this.invincible;
     }
 
     /**

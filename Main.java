@@ -3,12 +3,16 @@ import java.awt.*;
 
 /**
  * Main class
- * Entry point for the game. Sets up a CardLayout-based application with three
- * screens: a title screen, a level-select menu, and the in-game panel.
- * All navigation buttons are instances of MenuButton.
+ * Entry point for the game. Sets up a CardLayout-based application with a title
+ * screen, a level-select menu, the in-game panel, a game-over screen, and a
+ * level-clear (win) screen. All navigation buttons are instances of MenuButton.
+ *
+ * <p>Progression is tracked in memory: each numbered level must be won before
+ * the next unlocks, and Infinite mode unlocks only after all three levels have
+ * been cleared. Locked menu options are shown but disabled until earned.</p>
  *
  * @author Purdue CS + Elliot Holmes + Qwen3
- * @version December 12, 2026
+ * @version December 14, 2026
  */
 
 public class Main {
@@ -25,6 +29,12 @@ public class Main {
     /** Card name for the game-over screen. */
     private static final String CARD_GAME_OVER = "gameOver";
 
+    /** Card name for the level-clear (win) screen. */
+    private static final String CARD_WIN = "win";
+
+    // Sentinel value for the currently selected level meaning Infinite mode.
+    private static final int LEVEL_INFINITE = 0;
+
     // Main method for the program
     public static void main(String[] args) {
         // Run the GUI
@@ -33,8 +43,8 @@ public class Main {
 
     /*
      * Declares the invokeLater()
-     * Builds the CardLayout container with title, menu, and game screens
-     * and wires all navigation buttons.
+     * Builds the CardLayout container with title, menu, game, game-over, and win
+     * screens and wires all navigation buttons.
      */
     private static void createGUI() {
         SwingUtilities.invokeLater(() -> {
@@ -43,6 +53,14 @@ public class Main {
 
             // Master container that holds all screens via CardLayout
             JPanel cardContainer = new JPanel(new CardLayout());
+            CardLayout cards = (CardLayout) cardContainer.getLayout();
+
+            // --- Progression state (kept in memory for the session) ---
+            // Which numbered level is currently being played (0 == Infinite).
+            final int[] currentLevel = { LEVEL_INFINITE };
+            final boolean[] level1Cleared = { false };
+            final boolean[] level2Cleared = { false };
+            final boolean[] level3Cleared = { false };
 
             // --- Title Screen ---
             JPanel titlePanel = new JPanel();
@@ -69,6 +87,17 @@ public class Main {
             titlePanel.add(startButton);
             titlePanel.add(Box.createVerticalGlue());
 
+            // --- Game Screen ---
+            GamePanel gamePanel = new GamePanel(Color.decode("#2f7a30"));
+            Player player = new Player(375, 275, 50, 50, "yellow_ducky.png");
+            gamePanel.addSprite(player);
+
+            // Helper that swaps the visible card in the shared CardLayout.
+            Runnable showGame = () -> cards.show(cardContainer, CARD_GAME);
+            Runnable showMenu = () -> cards.show(cardContainer, CARD_MENU);
+            Runnable showGameOver = () -> cards.show(cardContainer, CARD_GAME_OVER);
+            Runnable showWin = () -> cards.show(cardContainer, CARD_WIN);
+
             // --- Level Select / Menu Screen ---
             JPanel menuPanel = new JPanel();
             menuPanel.setLayout(new BoxLayout(menuPanel, BoxLayout.Y_AXIS));
@@ -79,9 +108,6 @@ public class Main {
             menuTitle.setForeground(Color.WHITE);
             menuTitle.setAlignmentX(Component.CENTER_ALIGNMENT);
 
-            // Only "Infinite" is wired to a screen for now; the other options
-            // are placeholders that share the same MenuButton class but do
-            // nothing yet.
             MenuButton level1Button = new MenuButton("Level 1");
             level1Button.setAlignmentX(Component.CENTER_ALIGNMENT);
             level1Button.setMaximumSize(new Dimension(200, 45));
@@ -94,13 +120,58 @@ public class Main {
             level3Button.setAlignmentX(Component.CENTER_ALIGNMENT);
             level3Button.setMaximumSize(new Dimension(200, 45));
 
-            MenuButton infiniteButton = new MenuButton("Infinite", CARD_GAME, cardContainer);
+            MenuButton infiniteButton = new MenuButton("Infinite");
             infiniteButton.setAlignmentX(Component.CENTER_ALIGNMENT);
             infiniteButton.setMaximumSize(new Dimension(200, 45));
 
             MenuButton shopButton = new MenuButton("Shop");
             shopButton.setAlignmentX(Component.CENTER_ALIGNMENT);
             shopButton.setMaximumSize(new Dimension(200, 45));
+
+            // Selecting a level starts its run and switches to the game screen.
+            Runnable startLevel1 = () -> {
+                currentLevel[0] = 1;
+                gamePanel.startLevel(LevelConfig.LEVEL_1);
+                showGame.run();
+            };
+            Runnable startLevel2 = () -> {
+                currentLevel[0] = 2;
+                gamePanel.startLevel(LevelConfig.LEVEL_2);
+                showGame.run();
+            };
+            Runnable startLevel3 = () -> {
+                currentLevel[0] = 3;
+                gamePanel.startLevel(LevelConfig.LEVEL_3);
+                showGame.run();
+            };
+            Runnable startInfinite = () -> {
+                currentLevel[0] = LEVEL_INFINITE;
+                gamePanel.startLevel(LevelConfig.INFINITE);
+                showGame.run();
+            };
+            level1Button.addActionListener(e -> startLevel1.run());
+            level2Button.addActionListener(e -> startLevel2.run());
+            level3Button.addActionListener(e -> startLevel3.run());
+            infiniteButton.addActionListener(e -> startInfinite.run());
+
+            // Re-enables/disables menu options to reflect progress each time the
+            // menu becomes visible (a level may have just been cleared).
+            Runnable refreshMenu = () -> {
+                level1Button.setEnabled(true);
+                level2Button.setEnabled(level1Cleared[0]);
+                level3Button.setEnabled(level2Cleared[0]);
+                infiniteButton.setEnabled(level1Cleared[0] && level2Cleared[0] && level3Cleared[0]);
+                lockLabel(level2Button, "Level 2", level1Cleared[0]);
+                lockLabel(level3Button, "Level 3", level2Cleared[0]);
+                lockLabel(infiniteButton, "Infinite",
+                        level1Cleared[0] && level2Cleared[0] && level3Cleared[0]);
+            };
+            menuPanel.addComponentListener(new java.awt.event.ComponentAdapter() {
+                @Override
+                public void componentShown(java.awt.event.ComponentEvent e) {
+                    refreshMenu.run();
+                }
+            });
 
             // Exactly five options: Level 1, Level 2, Level 3, Infinite, Shop.
             menuPanel.add(Box.createVerticalGlue());
@@ -117,29 +188,6 @@ public class Main {
             menuPanel.add(shopButton);
             menuPanel.add(Box.createVerticalGlue());
 
-            // Helper that swaps the visible card in the shared CardLayout.
-            Runnable showGame = () ->
-                    ((CardLayout) cardContainer.getLayout()).show(cardContainer, CARD_GAME);
-            Runnable showMenu = () ->
-                    ((CardLayout) cardContainer.getLayout()).show(cardContainer, CARD_MENU);
-            Runnable showGameOver = () ->
-                    ((CardLayout) cardContainer.getLayout()).show(cardContainer, CARD_GAME_OVER);
-
-            // --- Game Screen (existing player preview) ---
-            GamePanel gamePanel = new GamePanel(Color.decode("#2f7a30"));
-
-            Player player = new Player(375, 275, 50, 50, "yellow_ducky.png");
-            gamePanel.addSprite(player);
-
-            // Infinite mode: spawn a pursuing enemy every few seconds.
-            gamePanel.enableInfiniteSpawning();
-
-            // When an enemy reaches the player, switch to the game-over screen.
-            gamePanel.setOnGameOver(panel -> showGameOver.run());
-
-            // Entering Infinite from the menu always starts a fresh run.
-            infiniteButton.addActionListener(e -> gamePanel.resetGame());
-
             // CardLayout hides/shows screens, so re-claim keyboard focus each
             // time the game becomes visible to keep player movement responsive.
             gamePanel.addComponentListener(new java.awt.event.ComponentAdapter() {
@@ -149,14 +197,12 @@ public class Main {
                 }
             });
 
-            // Overlay panel with a back button so the player can return to menu
+            // When an enemy reaches the player, switch to the game-over screen.
+            gamePanel.setOnGameOver(panel -> showGameOver.run());
+
+            // Overlay panel (reserved for in-game controls) above the arena.
             JPanel gameOverlay = new JPanel(new BorderLayout());
             gameOverlay.setOpaque(false);
-            // MenuButton backToMenuButton = new MenuButton("Back to Menu", CARD_MENU, cardContainer);
-            // JPanel topBar = new JPanel(new FlowLayout(FlowLayout.LEFT));
-            // topBar.setOpaque(false);
-            // topBar.add(backToMenuButton);
-            //gameOverlay.add(topBar, BorderLayout.NORTH);
 
             JPanel gameScreen = new JPanel(new BorderLayout());
             gameScreen.add(gamePanel, BorderLayout.CENTER);
@@ -181,7 +227,8 @@ public class Main {
             retryButton.setAlignmentX(Component.CENTER_ALIGNMENT);
             retryButton.setMaximumSize(new Dimension(200, 50));
             retryButton.addActionListener(e -> {
-                gamePanel.resetGame();
+                // Restart whichever level is currently selected, preserving its rules.
+                restartCurrentLevel(currentLevel[0], gamePanel);
                 showGame.run();
             });
 
@@ -203,14 +250,78 @@ public class Main {
             gameOverPanel.add(gameOverMenuButton);
             gameOverPanel.add(Box.createVerticalGlue());
 
+            // --- Level Clear (Win) Screen ---
+            JPanel winPanel = new JPanel();
+            winPanel.setLayout(new BoxLayout(winPanel, BoxLayout.Y_AXIS));
+            winPanel.setBackground(Color.decode("#0a2b14"));
+
+            JLabel winTitle = new JLabel("Level Clear!");
+            winTitle.setFont(new Font("SansSerif", Font.BOLD, 48));
+            winTitle.setForeground(Color.WHITE);
+            winTitle.setAlignmentX(Component.CENTER_ALIGNMENT);
+
+            JLabel winSubtitle = new JLabel("Burnination complete.");
+            winSubtitle.setFont(new Font("SansSerif", Font.PLAIN, 20));
+            winSubtitle.setForeground(Color.decode("#c0f0cc"));
+            winSubtitle.setAlignmentX(Component.CENTER_ALIGNMENT);
+
+            MenuButton nextLevelButton = new MenuButton("Next Level");
+            nextLevelButton.setAlignmentX(Component.CENTER_ALIGNMENT);
+            nextLevelButton.setMaximumSize(new Dimension(200, 50));
+            nextLevelButton.addActionListener(e -> {
+                // Advance to the following level if one exists.
+                if (currentLevel[0] == 1) {
+                    startLevel2.run();
+                } else if (currentLevel[0] == 2) {
+                    startLevel3.run();
+                } else if (currentLevel[0] == 3) {
+                    startInfinite.run();
+                } else {
+                    showMenu.run();
+                }
+            });
+
+            MenuButton winMenuButton = new MenuButton("Return to Menu");
+            winMenuButton.setAlignmentX(Component.CENTER_ALIGNMENT);
+            winMenuButton.setMaximumSize(new Dimension(200, 50));
+            winMenuButton.addActionListener(e -> {
+                gamePanel.resetGame();
+                showMenu.run();
+            });
+
+            winPanel.add(Box.createVerticalGlue());
+            winPanel.add(winTitle);
+            winPanel.add(Box.createVerticalStrut(10));
+            winPanel.add(winSubtitle);
+            winPanel.add(Box.createVerticalStrut(40));
+            winPanel.add(nextLevelButton);
+            winPanel.add(Box.createVerticalStrut(10));
+            winPanel.add(winMenuButton);
+            winPanel.add(Box.createVerticalGlue());
+
+            // On a win, record progression and show the level-clear screen. The
+            // "Next Level" button is hidden after Level 3 unless Infinite is next.
+            gamePanel.setOnWin(panel -> {
+                if (currentLevel[0] == 1) {
+                    level1Cleared[0] = true;
+                } else if (currentLevel[0] == 2) {
+                    level2Cleared[0] = true;
+                } else if (currentLevel[0] == 3) {
+                    level3Cleared[0] = true;
+                }
+                nextLevelButton.setVisible(currentLevel[0] >= 1 && currentLevel[0] <= 3);
+                showWin.run();
+            });
+
             // --- Add all screens to the CardLayout container ---
             cardContainer.add(titlePanel, CARD_TITLE);
             cardContainer.add(menuPanel, CARD_MENU);
             cardContainer.add(gameScreen, CARD_GAME);
             cardContainer.add(gameOverPanel, CARD_GAME_OVER);
+            cardContainer.add(winPanel, CARD_WIN);
 
             // Show title screen first
-            ((CardLayout) cardContainer.getLayout()).show(cardContainer, CARD_TITLE);
+            cards.show(cardContainer, CARD_TITLE);
 
             // Set up the frame parameters and make visible
             frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
@@ -220,5 +331,40 @@ public class Main {
             frame.setVisible(true);
         });
     }
-}
 
+    /**
+     * Restarts the currently selected level so a Retry replays the same rules the
+     * player was just running.
+     *
+     * @param level     the active level number, or {@link #LEVEL_INFINITE}
+     * @param gamePanel the panel to (re)start
+     */
+    private static void restartCurrentLevel(int level, GamePanel gamePanel) {
+        switch (level) {
+            case 1:
+                gamePanel.startLevel(LevelConfig.LEVEL_1);
+                break;
+            case 2:
+                gamePanel.startLevel(LevelConfig.LEVEL_2);
+                break;
+            case 3:
+                gamePanel.startLevel(LevelConfig.LEVEL_3);
+                break;
+            default:
+                gamePanel.startLevel(LevelConfig.INFINITE);
+                break;
+        }
+    }
+
+    /**
+     * Updates a menu button's label to reflect its locked/unlocked state, so a
+     * disabled option clearly reads as still locked.
+     *
+     * @param button   the button to relabel
+     * @param baseName the unlocked label text (e.g. "Level 2")
+     * @param unlocked whether the option is currently unlocked
+     */
+    private static void lockLabel(MenuButton button, String baseName, boolean unlocked) {
+        button.setText(unlocked ? baseName : baseName + " (Locked)");
+    }
+}

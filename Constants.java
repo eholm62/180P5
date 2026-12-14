@@ -40,6 +40,15 @@ public final class Constants {
      */
     public static final int PLAYER_DEATH_GRACE_MS = 35;
 
+    /**
+     * Master switch for the debug invincibility cheat. When {@code true}, the
+     * player can press the {@code I} key to toggle invincibility on and off in
+     * any level (an invincible player never dies from enemy contact). When
+     * {@code false}, the {@code I} key does nothing and the cheat is fully
+     * disabled regardless of any prior toggle state.
+     */
+    public static final boolean ENABLE_INVINCIBILITY = true;
+
     // ---------------------------------------------------------------
     // Enemy
     // ---------------------------------------------------------------
